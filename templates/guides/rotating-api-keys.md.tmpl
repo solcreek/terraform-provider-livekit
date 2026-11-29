@@ -100,8 +100,10 @@ second apply deletes the old key.
 
 ## 6. Optional: keep the original address
 
-To go on calling the key `livekit_api_key.backend`, rename the resource and
-record the move:
+To go on calling the key `livekit_api_key.backend`, rename the resource,
+record the move, and point every reference back at the original name. A
+`moved` block moves the key in the state; it does not rewrite references in
+the configuration.
 
 ```terraform
 resource "livekit_api_key" "backend" {
@@ -112,9 +114,23 @@ moved {
   from = livekit_api_key.backend_next
   to   = livekit_api_key.backend
 }
+
+resource "livekit_webhook" "events" {
+  url         = "https://api.example.com/livekit/webhook"
+  signing_key = livekit_api_key.backend.id
+}
+
+output "livekit_api_key" {
+  value = livekit_api_key.backend.id
+}
+
+output "livekit_api_secret" {
+  value     = livekit_api_key.backend.secret
+  sensitive = true
+}
 ```
 
-The plan shows a move and no change to the key.
+The plan shows a move and no change to the key or the webhook.
 
 ## Catching a webhook left on a deleted key
 

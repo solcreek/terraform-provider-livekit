@@ -131,6 +131,15 @@ moved {
   from = livekit_api_key.backend_next
   to   = livekit_api_key.backend
 }
+
+output "livekit_api_key" {
+  value = livekit_api_key.backend.id
+}
+
+output "livekit_api_secret" {
+  value     = livekit_api_key.backend.secret
+  sensitive = true
+}
 ` + webhook("backend"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction("livekit_api_key.backend", plancheck.ResourceActionNoop),
