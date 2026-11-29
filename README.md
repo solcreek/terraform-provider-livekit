@@ -167,7 +167,8 @@ here.
   by the project rather than by you, so they survive you leaving it.
 - **A webhook keeps a deleted key.** Its `signing_key` still names a key after
   that key is deleted, and its deliveries can no longer be verified. Move the
-  webhook to another key first.
+  webhook to another key first; [Rotating an API key](docs/guides/rotating-api-keys.md)
+  gives the order.
 - **Nothing is adopted silently.** The API accepts several webhooks with the
   same URL, and creating one is not idempotent, so existing objects come in
   only through `import`.
