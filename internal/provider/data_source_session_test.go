@@ -3,12 +3,17 @@
 package provider
 
 import (
+	"context"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/provider"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 )
 
@@ -43,6 +48,42 @@ func TestSessionFromEnvironment(t *testing.T) {
 			),
 		}},
 	})
+}
+
+// The documented postcondition fails the plan when the session ends within a
+// week, and passes otherwise.
+func TestSessionPostcondition(t *testing.T) {
+	const config = `
+data "livekit_session" "current" {
+  lifecycle {
+    postcondition {
+      condition     = coalesce(self.expires_in_days, 0) >= 7
+      error_message = "The LiveKit session expires within a week."
+    }
+  }
+}
+`
+	for _, tc := range []struct {
+		name string
+		left time.Duration
+		fail bool
+	}{
+		{"far", 20 * 24 * time.Hour, false},
+		{"soon", 3 * 24 * time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeLiveKit(t)
+			t.Setenv("LIVEKIT_SESSION_EXPIRY", strconv.FormatInt(time.Now().Add(tc.left).Unix(), 10))
+			step := resource.TestStep{Config: envProviderConfig(t, f) + config}
+			if tc.fail {
+				step.ExpectError = regexp.MustCompile(`expires within a week`)
+			}
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProtoV6ProviderFactories,
+				Steps:                    []resource.TestStep{step},
+			})
+		})
+	}
 }
 
 // Without an expiry, the session works and its expiry is null.
@@ -86,16 +127,36 @@ data "livekit_session" "this" {}
 	}
 }
 
+// An invalid expiry is reported without repeating it: with the CI secrets
+// swapped, it would be the session token.
 func TestSessionExpiryInvalid(t *testing.T) {
-	f := newFakeLiveKit(t)
-	t.Setenv("LIVEKIT_SESSION_EXPIRY", "next month")
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: testProtoV6ProviderFactories,
-		Steps: []resource.TestStep{{
-			Config:      envProviderConfig(t, f) + `data "livekit_session" "this" {}`,
-			ExpectError: regexp.MustCompile(`Invalid session expiry`),
-		}},
-	})
+	newFakeLiveKit(t)
+	const swapped = "sessiontokenlookalike0123456789"
+	t.Setenv("LIVEKIT_SESSION_TOKEN", fakeToken)
+	t.Setenv("LIVEKIT_SESSION_EXPIRY", swapped)
+
+	ctx := context.Background()
+	p := &livekitProvider{version: "test", now: time.Now}
+	var sr provider.SchemaResponse
+	p.Schema(ctx, provider.SchemaRequest{}, &sr)
+	typ := sr.Schema.Type().TerraformType(ctx).(tftypes.Object)
+	nulls := map[string]tftypes.Value{}
+	for name, attrType := range typ.AttributeTypes {
+		nulls[name] = tftypes.NewValue(attrType, nil)
+	}
+	var resp provider.ConfigureResponse
+	p.Configure(ctx, provider.ConfigureRequest{
+		Config: tfsdk.Config{Schema: sr.Schema, Raw: tftypes.NewValue(typ, nulls)},
+	}, &resp)
+
+	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "Invalid session expiry" {
+		t.Fatalf("want an invalid session expiry error, got %v", resp.Diagnostics)
+	}
+	for _, d := range resp.Diagnostics {
+		if strings.Contains(d.Summary()+d.Detail(), swapped) {
+			t.Errorf("the diagnostic repeats the rejected value: %s", d.Detail())
+		}
+	}
 }
 
 // A session from the CLI configuration reports the expiry saved there, and
@@ -147,13 +208,13 @@ func TestCheckSessionExpiry(t *testing.T) {
 func TestParseSessionExpiry(t *testing.T) {
 	want := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
 	for _, in := range []string{"2026-12-31T00:00:00Z", "2026-12-31T08:00:00+08:00", strconv.FormatInt(want.Unix(), 10)} {
-		got, err := parseSessionExpiry(in)
-		if err != nil || !got.Equal(want) {
-			t.Errorf("parseSessionExpiry(%q) = %v, %v; want %v", in, got, err, want)
+		got, ok := parseSessionExpiry(in)
+		if !ok || !got.Equal(want) {
+			t.Errorf("parseSessionExpiry(%q) = %v, %v; want %v", in, got, ok, want)
 		}
 	}
 	for _, in := range []string{"", "0", "-5", "2026-12-31", "tomorrow"} {
-		if _, err := parseSessionExpiry(in); err == nil {
+		if _, ok := parseSessionExpiry(in); ok {
 			t.Errorf("parseSessionExpiry(%q) succeeded", in)
 		}
 	}

@@ -163,11 +163,13 @@ func (p *livekitProvider) Configure(ctx context.Context, req provider.ConfigureR
 	sessionAPIURL := ""
 	if token != "" {
 		if expiryText != "" {
-			var err error
-			if expiry, err = parseSessionExpiry(expiryText); err != nil {
+			var ok bool
+			// The value is never echoed: swapped CI secrets would put the
+			// session token here.
+			if expiry, ok = parseSessionExpiry(expiryText); !ok {
 				resp.Diagnostics.AddAttributeError(path.Root("session_expiry"), "Invalid session expiry",
 					"`session_expiry` (or LIVEKIT_SESSION_EXPIRY) must be an RFC 3339 timestamp, such as "+
-						"`2026-12-31T00:00:00Z`, or Unix seconds: "+err.Error())
+						"`2026-12-31T00:00:00Z`, or Unix seconds.")
 				return
 			}
 		}
@@ -289,15 +291,14 @@ func (p *livekitProvider) checkSessionExpiry(expiry time.Time, diags *diag.Diagn
 	return true
 }
 
-// parseSessionExpiry reads an RFC 3339 timestamp or Unix seconds.
-func parseSessionExpiry(s string) (time.Time, error) {
+// parseSessionExpiry reads an RFC 3339 timestamp or Unix seconds. It
+// returns no error text, which would repeat the input.
+func parseSessionExpiry(s string) (time.Time, bool) {
 	if secs, err := strconv.ParseInt(s, 10, 64); err == nil {
-		if secs <= 0 {
-			return time.Time{}, fmt.Errorf("%d is not a time", secs)
-		}
-		return time.Unix(secs, 0), nil
+		return time.Unix(secs, 0), secs > 0
 	}
-	return time.Parse(time.RFC3339, s)
+	t, err := time.Parse(time.RFC3339, s)
+	return t, err == nil
 }
 
 func firstNonEmpty(vals ...string) string {

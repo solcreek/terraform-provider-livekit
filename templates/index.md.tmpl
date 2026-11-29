@@ -34,15 +34,16 @@ a week before it expires, when it knows the expiry: the CLI configuration record
 not carry it and the API does not report it. In CI, store both the token and its `session_expiry` from
 the CLI configuration as secrets, passed as `LIVEKIT_SESSION_TOKEN` and `LIVEKIT_SESSION_EXPIRY`, and
 replace both before the session expires. A scheduled drift check can then fail early with a clear
-message instead of a `401`:
+message instead of a `401`. Use a postcondition for that: a failed `check` block only warns, and the
+plan still succeeds.
 
 ```terraform
-data "livekit_session" "current" {}
-
-check "session_not_expiring" {
-  assert {
-    condition     = coalesce(data.livekit_session.current.expires_in_days, 0) >= 7
-    error_message = "The LiveKit session expires within a week, or its expiry is unknown: run `lk cloud auth` and replace LIVEKIT_SESSION_TOKEN and LIVEKIT_SESSION_EXPIRY."
+data "livekit_session" "current" {
+  lifecycle {
+    postcondition {
+      condition     = coalesce(self.expires_in_days, 0) >= 7
+      error_message = "The LiveKit session expires within a week, or its expiry is unknown: run `lk cloud auth` and replace LIVEKIT_SESSION_TOKEN and LIVEKIT_SESSION_EXPIRY."
+    }
   }
 }
 ```

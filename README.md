@@ -152,8 +152,9 @@ the LiveKit CLI configuration that `lk cloud auth` writes
   checked 2026-11-29, the latter in the OpenAPI specification), so in CI keep the token *and*
   its `session_expiry` from `~/.livekit/cli-config.yaml` in secrets, as
   `LIVEKIT_SESSION_TOKEN` and `LIVEKIT_SESSION_EXPIRY`, and replace both before
-  it expires. The `livekit_session` data source exposes the expiry to a `check`
-  block, so a scheduled drift check can ask for a new session in time.
+  it expires. The `livekit_session` data source exposes the expiry, so a
+  postcondition on it can fail a scheduled drift check a week ahead (a `check`
+  block would only warn).
 - **A session reaches every project its user belongs to.** Name the project
   with the provider's `project_id` (or `LIVEKIT_PROJECT_ID`) or per resource,
   and use one provider alias per project. Your role in the project decides what
