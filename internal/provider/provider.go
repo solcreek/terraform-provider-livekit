@@ -202,6 +202,7 @@ func (p *livekitProvider) Resources(_ context.Context) []func() resource.Resourc
 func (p *livekitProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		newProjectDataSource,
+		newProjectSettingsDataSource,
 		newWebhookEventsDataSource,
 		newAPIKeysDataSource,
 		newWebhooksDataSource,

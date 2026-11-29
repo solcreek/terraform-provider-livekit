@@ -81,15 +81,27 @@ creating new ones:
 
 ```hcl
 data "livekit_api_keys" "all" {}
+data "livekit_webhooks" "all" {}
+data "livekit_project_settings" "current" {}
 
 output "keys" {
   value = { for k in data.livekit_api_keys.all.keys : k.id => k.description }
+}
+
+output "webhooks" {
+  value = { for w in data.livekit_webhooks.all.webhooks : w.id => w.url }
+}
+
+# Every current setting, to pick the ones to manage.
+output "settings" {
+  value = data.livekit_project_settings.current
 }
 ```
 
 ```sh
 tofu import livekit_project_settings.this p_abc123
 tofu import livekit_api_key.backend p_abc123/APIabcdef123456
+tofu import livekit_webhook.events p_abc123/WH_abcdef123456
 tofu plan   # shows what differs from the configuration before anything is changed
 ```
 
@@ -109,6 +121,7 @@ tofu plan   # shows what differs from the configuration before anything is chang
 | Data source | Reads |
 |-------------|-------|
 | `livekit_project` | A project's name, server URL, workspace and data region |
+| `livekit_project_settings` | Every project setting, including ones no configuration manages |
 | `livekit_webhook_events` | The event names a webhook can filter on |
 | `livekit_api_keys` | A project's API keys, without secrets |
 | `livekit_webhooks` | A project's webhooks, to find the IDs to import and catch duplicate URLs |

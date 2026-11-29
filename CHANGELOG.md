@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `livekit_webhooks` data source: a project's webhooks, to find the IDs to
   import and to check for two webhooks with the same URL (#1).
+- `livekit_project_settings` data source: every setting the resource knows,
+  read-only, including the ones a configuration does not manage (#2).
 - Guide: rotating an API key, including the key that signs a webhook (#5).
 
 ## [0.2.1] - 2026-11-23
