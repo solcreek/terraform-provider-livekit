@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added
 
 - `livekit_webhooks` data source: a project's webhooks, to find the IDs to
@@ -18,9 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning a week ahead and the same refusal once expired as one from the CLI
   configuration (#3).
 - `livekit_session` data source: the session's user, where its token came
-  from, and its expiry when known, for a `check` block in a scheduled drift
-  check (#3).
+  from, and its expiry when known, so a postcondition can fail a scheduled
+  drift check a week before the session ends (#3).
 - Guide: rotating an API key, including the key that signs a webhook (#5).
+- README: keeping an API key's secret out of the state by creating the key in
+  the dashboard and importing it (#4).
 
 ## [0.2.1] - 2026-11-23
 
