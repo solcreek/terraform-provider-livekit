@@ -194,7 +194,28 @@ here.
   only through `import`.
 - **Secrets live in the state.** `livekit_api_key.secret` is marked sensitive,
   which hides it from plan output only. The API returns it once, at creation, so
-  it is empty after an import.
+  it is empty after an import. Where a secret in the state is not acceptable,
+  create the key in the dashboard, keep its secret in your secret store, and
+  import it: the key and its description stay in code and review, and its
+  secret stays out of the state. The first plan after the import only sets
+  `deletion_protection = true`, in place. `description` and `service_account`
+  must match the key as it is; otherwise the plan asks to replace it, which the
+  deletion protection refuses. This holds only while the imported key exists:
+  if it is revoked in the dashboard, the next apply creates a new key and
+  stores *its* secret, and deletion protection does not prevent a create.
+  Reject any plan that creates or replaces a `livekit_api_key` you meant to
+  keep out of the state.
+
+  ```hcl
+  import {
+    to = livekit_api_key.backend
+    id = "p_abc123/APIabcdef123456"
+  }
+
+  resource "livekit_api_key" "backend" {
+    description = "Production"
+  }
+  ```
 - **SIP objects are changed in place, and keep what the provider does not
   model.** The API replaces a trunk or rule whole, resetting every field it is
   not sent, so the provider reads the object, overwrites the fields it manages
