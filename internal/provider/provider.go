@@ -204,6 +204,7 @@ func (p *livekitProvider) DataSources(_ context.Context) []func() datasource.Dat
 		newProjectDataSource,
 		newWebhookEventsDataSource,
 		newAPIKeysDataSource,
+		newWebhooksDataSource,
 		newProjectMembersDataSource,
 		newWorkspaceMembersDataSource,
 		newAvailablePhoneNumbersDataSource,

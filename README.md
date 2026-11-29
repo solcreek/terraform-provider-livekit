@@ -111,6 +111,7 @@ tofu plan   # shows what differs from the configuration before anything is chang
 | `livekit_project` | A project's name, server URL, workspace and data region |
 | `livekit_webhook_events` | The event names a webhook can filter on |
 | `livekit_api_keys` | A project's API keys, without secrets |
+| `livekit_webhooks` | A project's webhooks, to find the IDs to import and catch duplicate URLs |
 | `livekit_project_members` | A project's members and roles |
 | `livekit_workspace_members` | A workspace's members, to find the user IDs to add to a project |
 | `livekit_available_phone_numbers` | Phone numbers for sale, by country and area code (free) |

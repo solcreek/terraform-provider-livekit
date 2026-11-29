@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `livekit_webhooks` data source: a project's webhooks, to find the IDs to
+  import and to check for two webhooks with the same URL (#1).
+
 ## [0.2.1] - 2026-11-23
 
 The content of 0.2.0, which was tagged but never published: its release

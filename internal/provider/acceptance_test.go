@@ -139,6 +139,10 @@ resource "livekit_webhook" "this" {
   signing_key    = livekit_api_key.signing.id
   include_events = %[3]s
 }
+
+data "livekit_webhooks" "all" {
+  depends_on = [livekit_webhook.this]
+}
 `, suffix, webhookName, events)
 	}
 	resource.Test(t, resource.TestCase{
@@ -170,6 +174,12 @@ resource "livekit_webhook" "this" {
 				Config: config("b", `["participant_joined"]`),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("livekit_webhook.this", "name", "tf-acc-"+suffix+"-b"),
+					resource.TestCheckTypeSetElemNestedAttrs("data.livekit_webhooks.all", "webhooks.*", map[string]string{
+						"name":             "tf-acc-" + suffix + "-b",
+						"url":              "https://example.com/tf-acc/" + suffix,
+						"include_events.#": "1",
+						"include_events.0": "participant_joined",
+					}),
 					resource.TestCheckResourceAttr("livekit_webhook.this", "include_events.#", "1"),
 					resource.TestCheckResourceAttrWith("livekit_webhook.this", "id", func(v string) error {
 						if v != webhookID {

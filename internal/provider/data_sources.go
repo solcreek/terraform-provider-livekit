@@ -230,3 +230,106 @@ func (d *apiKeysDataSource) Read(ctx context.Context, req datasource.ReadRequest
 	m.Keys = list
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
+
+// ----------------------------------------------------------- livekit_webhooks
+
+var _ datasource.DataSourceWithConfigure = (*webhooksDataSource)(nil)
+
+type webhooksDataSource struct{ data *providerData }
+
+func newWebhooksDataSource() datasource.DataSource { return &webhooksDataSource{} }
+
+type webhooksModel struct {
+	ProjectID types.String `tfsdk:"project_id"`
+	Webhooks  types.List   `tfsdk:"webhooks"`
+}
+
+var webhookAttrTypes = map[string]attr.Type{
+	"id":             types.StringType,
+	"name":           types.StringType,
+	"url":            types.StringType,
+	"signing_key":    types.StringType,
+	"include_events": types.SetType{ElemType: types.StringType},
+	"exclude_events": types.SetType{ElemType: types.StringType},
+}
+
+func (d *webhooksDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_webhooks"
+}
+
+func (d *webhooksDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "The webhooks of a project, in the order they were added. Useful to find the IDs " +
+			"to `import` when adopting a project, and to catch two webhooks with the same URL, which the API " +
+			"accepts.",
+		Attributes: map[string]schema.Attribute{
+			"project_id": dataSourceProjectAttribute(),
+			"webhooks": schema.ListNestedAttribute{
+				MarkdownDescription: "The webhooks.",
+				Computed:            true,
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"id": schema.StringAttribute{
+							MarkdownDescription: "The webhook ID; import a `livekit_webhook` as `<project_id>/<id>`.",
+							Computed:            true,
+						},
+						"name": schema.StringAttribute{MarkdownDescription: "The webhook's label; empty when it has none.", Computed: true},
+						"url":  schema.StringAttribute{MarkdownDescription: "Where events are delivered.", Computed: true},
+						"signing_key": schema.StringAttribute{
+							MarkdownDescription: "The API key whose secret signs deliveries. The API keeps it after that key " +
+								"is deleted, so it can name a key that `livekit_api_keys` no longer lists.",
+							Computed: true,
+						},
+						"include_events": schema.SetAttribute{
+							MarkdownDescription: "The only events delivered. With this and `exclude_events` both empty, " +
+								"every event is delivered.",
+							ElementType: types.StringType,
+							Computed:    true,
+						},
+						"exclude_events": schema.SetAttribute{
+							MarkdownDescription: "Events never delivered.",
+							ElementType:         types.StringType,
+							Computed:            true,
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func (d *webhooksDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+	d.data = configureData(req.ProviderData, &resp.Diagnostics)
+}
+
+func (d *webhooksDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
+	var m webhooksModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
+	id := dataSourceProjectID(m.ProjectID, d.data, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	webhooks, err := d.data.client.ListWebhooks(ctx, id)
+	if err != nil {
+		resp.Diagnostics.AddError("Unable to list webhooks", err.Error())
+		return
+	}
+	objs := make([]attr.Value, 0, len(webhooks))
+	for _, w := range webhooks {
+		obj, diags := types.ObjectValue(webhookAttrTypes, map[string]attr.Value{
+			"id":             types.StringValue(w.ID),
+			"name":           types.StringValue(w.Name),
+			"url":            types.StringValue(w.URL),
+			"signing_key":    types.StringValue(w.SigningKey),
+			"include_events": knownStringSet(ctx, w.FilterParams.IncludeEvents, &resp.Diagnostics),
+			"exclude_events": knownStringSet(ctx, w.FilterParams.ExcludeEvents, &resp.Diagnostics),
+		})
+		resp.Diagnostics.Append(diags...)
+		objs = append(objs, obj)
+	}
+	list, diags := types.ListValue(types.ObjectType{AttrTypes: webhookAttrTypes}, objs)
+	resp.Diagnostics.Append(diags...)
+	m.ProjectID = types.StringValue(id)
+	m.Webhooks = list
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
