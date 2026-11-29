@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `livekit_webhooks` data source: a project's webhooks, to find the IDs to
+  import and to check for two webhooks with the same URL (#1).
+- `livekit_project_settings` data source: every setting the resource knows,
+  read-only, including the ones a configuration does not manage (#2).
+- `session_expiry` provider argument (or `LIVEKIT_SESSION_EXPIRY`): the expiry
+  of a session given as a token. With it, such a session gets the same
+  warning a week ahead and the same refusal once expired as one from the CLI
+  configuration (#3).
+- `livekit_session` data source: the session's user, where its token came
+  from, and its expiry when known, for a `check` block in a scheduled drift
+  check (#3).
+- Guide: rotating an API key, including the key that signs a webhook (#5).
+
 ## [0.2.1] - 2026-11-23
 
 The content of 0.2.0, which was tagged but never published: its release

@@ -81,15 +81,27 @@ creating new ones:
 
 ```hcl
 data "livekit_api_keys" "all" {}
+data "livekit_webhooks" "all" {}
+data "livekit_project_settings" "current" {}
 
 output "keys" {
   value = { for k in data.livekit_api_keys.all.keys : k.id => k.description }
+}
+
+output "webhooks" {
+  value = { for w in data.livekit_webhooks.all.webhooks : w.id => w.url }
+}
+
+# Every current setting, to pick the ones to manage.
+output "settings" {
+  value = data.livekit_project_settings.current
 }
 ```
 
 ```sh
 tofu import livekit_project_settings.this p_abc123
 tofu import livekit_api_key.backend p_abc123/APIabcdef123456
+tofu import livekit_webhook.events p_abc123/WH_abcdef123456
 tofu plan   # shows what differs from the configuration before anything is changed
 ```
 
@@ -109,11 +121,14 @@ tofu plan   # shows what differs from the configuration before anything is chang
 | Data source | Reads |
 |-------------|-------|
 | `livekit_project` | A project's name, server URL, workspace and data region |
+| `livekit_project_settings` | Every project setting, including ones no configuration manages |
 | `livekit_webhook_events` | The event names a webhook can filter on |
 | `livekit_api_keys` | A project's API keys, without secrets |
+| `livekit_webhooks` | A project's webhooks, to find the IDs to import and catch duplicate URLs |
 | `livekit_project_members` | A project's members and roles |
 | `livekit_workspace_members` | A workspace's members, to find the user IDs to add to a project |
 | `livekit_available_phone_numbers` | Phone numbers for sale, by country and area code (free) |
+| `livekit_session` | The session in use: its user and, when known, its expiry |
 
 Full argument reference: [docs/](docs/index.md).
 
@@ -130,10 +145,16 @@ session from the `session_token` argument, else `LIVEKIT_SESSION_TOKEN`, else
 the LiveKit CLI configuration that `lk cloud auth` writes
 (`~/.livekit/cli-config.yaml`, its default user, or `cli_user`).
 
-- **A session lasts about 30 days** and cannot be refreshed. From the CLI
-  configuration, an expired session is refused with *"LiveKit CLI session
-  expired"*, and one expiring within a week gets a warning. In CI, keep a token
-  in a secret and replace it before it expires.
+- **A session lasts about 30 days** and cannot be refreshed. An expired session
+  is refused before any request, and one expiring within a week gets a warning.
+  The CLI configuration records the expiry; a token does not carry it (it is
+  opaque, not a JWT) and the API's `GET /v0/users/me` has no field for it (both
+  checked 2026-11-29, the latter in the OpenAPI specification), so in CI keep the token *and*
+  its `session_expiry` from `~/.livekit/cli-config.yaml` in secrets, as
+  `LIVEKIT_SESSION_TOKEN` and `LIVEKIT_SESSION_EXPIRY`, and replace both before
+  it expires. The `livekit_session` data source exposes the expiry, so a
+  postcondition on it can fail a scheduled drift check a week ahead (a `check`
+  block would only warn).
 - **A session reaches every project its user belongs to.** Name the project
   with the provider's `project_id` (or `LIVEKIT_PROJECT_ID`) or per resource,
   and use one provider alias per project. Your role in the project decides what
@@ -166,7 +187,8 @@ here.
   by the project rather than by you, so they survive you leaving it.
 - **A webhook keeps a deleted key.** Its `signing_key` still names a key after
   that key is deleted, and its deliveries can no longer be verified. Move the
-  webhook to another key first.
+  webhook to another key first; [Rotating an API key](docs/guides/rotating-api-keys.md)
+  gives the order.
 - **Nothing is adopted silently.** The API accepts several webhooks with the
   same URL, and creating one is not idempotent, so existing objects come in
   only through `import`.

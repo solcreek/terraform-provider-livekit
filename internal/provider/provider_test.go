@@ -162,6 +162,12 @@ func TestDataSources(t *testing.T) {
 			&fakeKey{ID: "APIserviceacct", Description: "ci"},
 			&fakeKey{ID: "APIagentkey", AgentID: "CA_x", Owner: fakeUserID})
 		f.keyPageSize = 1 // walk the cursor
+		// The API accepts two webhooks with the same URL.
+		p.Webhooks = append(p.Webhooks,
+			&fakeWebhook{ID: "WH_first", Name: "events", URL: "https://hooks.example.com/livekit",
+				SigningKey: "APIserviceacct", Include: []string{"room_started", "room_finished"}, Exclude: []string{}},
+			&fakeWebhook{ID: "WH_second", URL: "https://hooks.example.com/livekit",
+				SigningKey: "APIdeleted", Include: []string{}, Exclude: []string{"track_published"}})
 	})
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testProtoV6ProviderFactories,
@@ -169,6 +175,7 @@ func TestDataSources(t *testing.T) {
 			Config: f.providerConfig() + `
 data "livekit_webhook_events" "all" {}
 data "livekit_api_keys" "all" {}
+data "livekit_webhooks" "all" {}
 `,
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr("data.livekit_webhook_events.all", "events.#", "12"),
@@ -180,6 +187,21 @@ data "livekit_api_keys" "all" {}
 				resource.TestCheckResourceAttr("data.livekit_api_keys.all", "keys.1.id", "APIserviceacct"),
 				resource.TestCheckResourceAttr("data.livekit_api_keys.all", "keys.1.service_account", "true"),
 				resource.TestCheckNoResourceAttr("data.livekit_api_keys.all", "keys.1.owner_email"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "project_id", fakeProjectID),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.#", "2"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.0.id", "WH_first"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.0.name", "events"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.0.signing_key", "APIserviceacct"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.0.include_events.#", "2"),
+				resource.TestCheckTypeSetElemAttr("data.livekit_webhooks.all", "webhooks.0.include_events.*", "room_finished"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.0.exclude_events.#", "0"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.1.id", "WH_second"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.1.name", ""),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.1.url", "https://hooks.example.com/livekit"),
+				// A deleted key stays the signing key.
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.1.signing_key", "APIdeleted"),
+				resource.TestCheckResourceAttr("data.livekit_webhooks.all", "webhooks.1.include_events.#", "0"),
+				resource.TestCheckTypeSetElemAttr("data.livekit_webhooks.all", "webhooks.1.exclude_events.*", "track_published"),
 			),
 		}},
 	})
