@@ -61,9 +61,23 @@ tokens for it yet. The provider takes the session from, in order:
 3. the LiveKit CLI configuration (`~/.livekit/cli-config.yaml`, or `cli_config_path`), where
    `lk cloud auth` saves a session for its default user (or `cli_user`).
 
-A session lasts about 30 days and cannot be refreshed. The provider refuses an expired session from the
-CLI configuration and warns a week before it expires. In CI, store a session token as a secret and
-replace it before it expires.
+A session lasts about 30 days and cannot be refreshed. The provider refuses an expired session and warns
+a week before it expires, when it knows the expiry: the CLI configuration records it, but a token does
+not carry it and the API does not report it. In CI, store both the token and its `session_expiry` from
+the CLI configuration as secrets, passed as `LIVEKIT_SESSION_TOKEN` and `LIVEKIT_SESSION_EXPIRY`, and
+replace both before the session expires. A scheduled drift check can then fail early with a clear
+message instead of a `401`:
+
+```terraform
+data "livekit_session" "current" {}
+
+check "session_not_expiring" {
+  assert {
+    condition     = coalesce(data.livekit_session.current.expires_in_days, 0) >= 7
+    error_message = "The LiveKit session expires within a week, or its expiry is unknown: run `lk cloud auth` and replace LIVEKIT_SESSION_TOKEN and LIVEKIT_SESSION_EXPIRY."
+  }
+}
+```
 
 A session reaches every project its user is a member of, with the user's role in each: `1` (read) for
 data sources, `2` (write) for webhooks, and `3` (admin) for project settings and API keys. Name the
@@ -110,5 +124,6 @@ fifty.
 - `cli_user` (String) ID or email of the signed-in user in the LiveKit CLI configuration whose session to use. Defaults to the CLI's default user.
 - `project_id` (String) Default project (`p_...`) for resources and data sources that do not set their own `project_id`. Falls back to `LIVEKIT_PROJECT_ID`.
 - `requests_per_minute` (Number) How many API requests the provider sends a minute, after a burst of 50. Defaults to 55: the API allows a session about 60 in any minute and refuses the rest. `0` turns pacing off.
+- `session_expiry` (String) When the session given by `session_token` or `LIVEKIT_SESSION_TOKEN` expires, as an RFC 3339 timestamp or in Unix seconds (the `session_expiry` that `lk cloud auth` saves next to the token). Falls back to `LIVEKIT_SESSION_EXPIRY`. The token itself does not carry its expiry and the API does not report it, so without this the provider cannot warn before the session ends. With it, the provider warns in the last 7 days and refuses an expired session. A session from the LiveKit CLI configuration uses the expiry saved there.
 - `session_token` (String, Sensitive) A LiveKit Cloud user session token. Falls back to the `LIVEKIT_SESSION_TOKEN` environment variable, and then to the session that `lk cloud auth` saved in the LiveKit CLI configuration. A session lasts about 30 days.
 - `timeout_seconds` (Number) Per-request HTTP timeout in seconds. Defaults to 60.

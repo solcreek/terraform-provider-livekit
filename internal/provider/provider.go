@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -25,9 +26,15 @@ import (
 // Ensure the provider satisfies the framework interface.
 var _ provider.Provider = (*livekitProvider)(nil)
 
-// sessionExpiryWarning is how close to its expiry a session from the CLI
-// configuration gets a warning.
+// sessionExpiryWarning is how close to its expiry a session gets a warning.
 const sessionExpiryWarning = 7 * 24 * time.Hour
+
+// Where the session token came from, as livekit_session reports it.
+const (
+	sessionFromArgument  = "session_token"
+	sessionFromEnv       = "LIVEKIT_SESSION_TOKEN"
+	sessionFromCLIConfig = "cli_config"
+)
 
 type livekitProvider struct {
 	version string
@@ -37,6 +44,7 @@ type livekitProvider struct {
 
 type providerModel struct {
 	SessionToken      types.String `tfsdk:"session_token"`
+	SessionExpiry     types.String `tfsdk:"session_expiry"`
 	CLIConfigPath     types.String `tfsdk:"cli_config_path"`
 	CLIUser           types.String `tfsdk:"cli_user"`
 	APIURL            types.String `tfsdk:"api_url"`
@@ -50,6 +58,11 @@ type providerData struct {
 	client *livekit.Client
 	// projectID is the default project, "" when none is configured.
 	projectID string
+	// sessionSource is where the session token came from: one of the
+	// sessionFrom constants.
+	sessionSource string
+	// sessionExpiry is when the session expires; zero when unknown.
+	sessionExpiry time.Time
 }
 
 // New returns a provider factory for the given version.
@@ -76,6 +89,15 @@ func (p *livekitProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 					"configuration. A session lasts about 30 days.",
 				Optional:  true,
 				Sensitive: true,
+			},
+			"session_expiry": schema.StringAttribute{
+				MarkdownDescription: "When the session given by `session_token` or `LIVEKIT_SESSION_TOKEN` expires, " +
+					"as an RFC 3339 timestamp or in Unix seconds (the `session_expiry` that `lk cloud auth` saves next " +
+					"to the token). Falls back to `LIVEKIT_SESSION_EXPIRY`. The token itself does not carry its " +
+					"expiry and the API does not report it, so without this the provider cannot warn before the " +
+					"session ends. With it, the provider warns in the last 7 days and refuses an expired session. " +
+					"A session from the LiveKit CLI configuration uses the expiry saved there.",
+				Optional: true,
 			},
 			"cli_config_path": schema.StringAttribute{
 				MarkdownDescription: "LiveKit CLI configuration to read the session from when no token is set. " +
@@ -119,7 +141,8 @@ func (p *livekitProvider) Configure(ctx context.Context, req provider.ConfigureR
 		return
 	}
 	for attr, v := range map[string]types.String{
-		"session_token": cfg.SessionToken, "cli_config_path": cfg.CLIConfigPath, "cli_user": cfg.CLIUser,
+		"session_token": cfg.SessionToken, "session_expiry": cfg.SessionExpiry,
+		"cli_config_path": cfg.CLIConfigPath, "cli_user": cfg.CLIUser,
 		"api_url": cfg.APIURL, "project_id": cfg.ProjectID,
 	} {
 		if v.IsUnknown() {
@@ -131,9 +154,31 @@ func (p *livekitProvider) Configure(ctx context.Context, req provider.ConfigureR
 		return
 	}
 
-	token := firstNonEmpty(cfg.SessionToken.ValueString(), os.Getenv("LIVEKIT_SESSION_TOKEN"))
-	sessionAPIURL := ""
+	token, source := cfg.SessionToken.ValueString(), sessionFromArgument
 	if token == "" {
+		token, source = os.Getenv("LIVEKIT_SESSION_TOKEN"), sessionFromEnv
+	}
+	expiryText := firstNonEmpty(cfg.SessionExpiry.ValueString(), os.Getenv("LIVEKIT_SESSION_EXPIRY"))
+	var expiry time.Time
+	sessionAPIURL := ""
+	if token != "" {
+		if expiryText != "" {
+			var err error
+			if expiry, err = parseSessionExpiry(expiryText); err != nil {
+				resp.Diagnostics.AddAttributeError(path.Root("session_expiry"), "Invalid session expiry",
+					"`session_expiry` (or LIVEKIT_SESSION_EXPIRY) must be an RFC 3339 timestamp, such as "+
+						"`2026-12-31T00:00:00Z`, or Unix seconds: "+err.Error())
+				return
+			}
+		}
+		if !p.checkSessionExpiry(expiry, &resp.Diagnostics, "LiveKit session",
+			fmt.Sprintf("The session token from `%s`", source),
+			"Sign in again with `lk cloud auth`, then replace the token and its `session_expiry` "+
+				"(LIVEKIT_SESSION_TOKEN and LIVEKIT_SESSION_EXPIRY).") {
+			return
+		}
+	} else {
+		source = sessionFromCLIConfig
 		cfgPath := firstNonEmpty(cfg.CLIConfigPath.ValueString(), os.Getenv("LIVEKIT_CLI_CONFIG"), defaultCLIConfigPath())
 		s, err := readCLISession(cfgPath, cfg.CLIUser.ValueString())
 		switch {
@@ -146,21 +191,17 @@ func (p *livekitProvider) Configure(ctx context.Context, req provider.ConfigureR
 			resp.Diagnostics.AddError("Unable to read the LiveKit CLI session", err.Error())
 			return
 		}
-		if !s.expiry.IsZero() {
-			left := s.expiry.Sub(p.now())
-			if left <= 0 {
-				resp.Diagnostics.AddError("LiveKit CLI session expired",
-					fmt.Sprintf("The session of %s in %s expired on %s. Sign in again with `lk cloud auth`.",
-						s.user, s.cfgPath, s.expiry.UTC().Format(time.DateOnly)))
-				return
-			}
-			if left < sessionExpiryWarning {
-				resp.Diagnostics.AddWarning("LiveKit CLI session expires soon",
-					fmt.Sprintf("The session of %s expires on %s. Sign in again with `lk cloud auth` before then.",
-						s.user, s.expiry.UTC().Format(time.DateOnly)))
-			}
+		if expiryText != "" {
+			resp.Diagnostics.AddAttributeWarning(path.Root("session_expiry"), "Session expiry ignored",
+				"`session_expiry` (or LIVEKIT_SESSION_EXPIRY) applies to a session given by `session_token` or "+
+					"LIVEKIT_SESSION_TOKEN. The session in use comes from the LiveKit CLI configuration, which "+
+					"records its own expiry.")
 		}
-		token, sessionAPIURL = s.token, s.apiURL
+		if !p.checkSessionExpiry(s.expiry, &resp.Diagnostics, "LiveKit CLI session",
+			fmt.Sprintf("The session of %s in %s", s.user, s.cfgPath), "Sign in again with `lk cloud auth`.") {
+			return
+		}
+		token, sessionAPIURL, expiry = s.token, s.apiURL, s.expiry
 	}
 
 	timeout := 60 * time.Second
@@ -179,8 +220,10 @@ func (p *livekitProvider) Configure(ctx context.Context, req provider.ConfigureR
 	client := livekit.New(token, opts...)
 
 	data := &providerData{
-		client:    client,
-		projectID: firstNonEmpty(cfg.ProjectID.ValueString(), os.Getenv("LIVEKIT_PROJECT_ID")),
+		client:        client,
+		projectID:     firstNonEmpty(cfg.ProjectID.ValueString(), os.Getenv("LIVEKIT_PROJECT_ID")),
+		sessionSource: source,
+		sessionExpiry: expiry,
 	}
 	resp.ResourceData = data
 	resp.DataSourceData = data
@@ -203,6 +246,7 @@ func (p *livekitProvider) DataSources(_ context.Context) []func() datasource.Dat
 	return []func() datasource.DataSource{
 		newProjectDataSource,
 		newProjectSettingsDataSource,
+		newSessionDataSource,
 		newWebhookEventsDataSource,
 		newAPIKeysDataSource,
 		newWebhooksDataSource,
@@ -224,6 +268,36 @@ func configureData(raw any, diags *diag.Diagnostics) *providerData {
 		return nil
 	}
 	return d
+}
+
+// checkSessionExpiry refuses an expired session and warns about one that
+// expires soon. It returns false when the session must not be used. A zero
+// expiry is unknown and passes.
+func (p *livekitProvider) checkSessionExpiry(expiry time.Time, diags *diag.Diagnostics, title, session, renew string) bool {
+	if expiry.IsZero() {
+		return true
+	}
+	day := expiry.UTC().Format(time.DateOnly)
+	left := expiry.Sub(p.now())
+	if left <= 0 {
+		diags.AddError(title+" expired", fmt.Sprintf("%s expired on %s. %s", session, day, renew))
+		return false
+	}
+	if left < sessionExpiryWarning {
+		diags.AddWarning(title+" expires soon", fmt.Sprintf("%s expires on %s. %s", session, day, renew))
+	}
+	return true
+}
+
+// parseSessionExpiry reads an RFC 3339 timestamp or Unix seconds.
+func parseSessionExpiry(s string) (time.Time, error) {
+	if secs, err := strconv.ParseInt(s, 10, 64); err == nil {
+		if secs <= 0 {
+			return time.Time{}, fmt.Errorf("%d is not a time", secs)
+		}
+		return time.Unix(secs, 0), nil
+	}
+	return time.Parse(time.RFC3339, s)
 }
 
 func firstNonEmpty(vals ...string) string {

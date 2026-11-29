@@ -125,6 +125,7 @@ func TestAccMembersAndNumbersReadOnly(t *testing.T) {
 			Config: requiredProviders + `
 data "livekit_project" "this" {}
 data "livekit_project_settings" "this" {}
+data "livekit_session" "this" {}
 data "livekit_project_members" "this" {}
 data "livekit_workspace_members" "this" {}
 data "livekit_available_phone_numbers" "sf" {
@@ -139,6 +140,9 @@ data "livekit_available_phone_numbers" "sf" {
 				resource.TestCheckResourceAttrPair("data.livekit_project_settings.this", "url", "data.livekit_project.this", "url"),
 				resource.TestCheckResourceAttrSet("data.livekit_project_settings.this", "enable_auto_create"),
 				resource.TestCheckResourceAttrSet("data.livekit_project_settings.this", "enabled_codecs.#"),
+				resource.TestCheckResourceAttrSet("data.livekit_session.this", "user_id"),
+				resource.TestCheckResourceAttrSet("data.livekit_session.this", "email"),
+				resource.TestCheckResourceAttrSet("data.livekit_session.this", "source"),
 				resource.TestCheckResourceAttr("data.livekit_project_members.this", "project_id", projectID),
 				resource.TestCheckResourceAttr("data.livekit_project_members.this", "members.0.role", "admin"),
 				resource.TestCheckResourceAttrPair("data.livekit_workspace_members.this", "workspace_id", "data.livekit_project.this", "workspace_id"),

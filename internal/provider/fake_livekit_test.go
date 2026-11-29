@@ -104,7 +104,7 @@ var fakeCodecs = []string{"video/H264", "video/VP8", "video/VP9", "video/AV1", "
 
 func newFakeLiveKit(t *testing.T) *fakeLiveKit {
 	t.Helper()
-	for _, k := range []string{"LIVEKIT_SESSION_TOKEN", "LIVEKIT_API_URL", "LIVEKIT_PROJECT_ID"} {
+	for _, k := range []string{"LIVEKIT_SESSION_TOKEN", "LIVEKIT_SESSION_EXPIRY", "LIVEKIT_API_URL", "LIVEKIT_PROJECT_ID"} {
 		t.Setenv(k, "")
 	}
 	// Never fall back to the developer's real lk session.

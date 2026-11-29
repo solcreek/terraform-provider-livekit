@@ -128,6 +128,7 @@ tofu plan   # shows what differs from the configuration before anything is chang
 | `livekit_project_members` | A project's members and roles |
 | `livekit_workspace_members` | A workspace's members, to find the user IDs to add to a project |
 | `livekit_available_phone_numbers` | Phone numbers for sale, by country and area code (free) |
+| `livekit_session` | The session in use: its user and, when known, its expiry |
 
 Full argument reference: [docs/](docs/index.md).
 
@@ -144,10 +145,15 @@ session from the `session_token` argument, else `LIVEKIT_SESSION_TOKEN`, else
 the LiveKit CLI configuration that `lk cloud auth` writes
 (`~/.livekit/cli-config.yaml`, its default user, or `cli_user`).
 
-- **A session lasts about 30 days** and cannot be refreshed. From the CLI
-  configuration, an expired session is refused with *"LiveKit CLI session
-  expired"*, and one expiring within a week gets a warning. In CI, keep a token
-  in a secret and replace it before it expires.
+- **A session lasts about 30 days** and cannot be refreshed. An expired session
+  is refused before any request, and one expiring within a week gets a warning.
+  The CLI configuration records the expiry; a token does not carry it (it is
+  opaque, not a JWT) and the API's `GET /v0/users/me` has no field for it (both
+  checked 2026-11-29, the latter in the OpenAPI specification), so in CI keep the token *and*
+  its `session_expiry` from `~/.livekit/cli-config.yaml` in secrets, as
+  `LIVEKIT_SESSION_TOKEN` and `LIVEKIT_SESSION_EXPIRY`, and replace both before
+  it expires. The `livekit_session` data source exposes the expiry to a `check`
+  block, so a scheduled drift check can ask for a new session in time.
 - **A session reaches every project its user belongs to.** Name the project
   with the provider's `project_id` (or `LIVEKIT_PROJECT_ID`) or per resource,
   and use one provider alias per project. Your role in the project decides what
